@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文档字体</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --line:#e8eaef; --txt:#1f2329; --sub:#7a8089;
+    --acc:#2b6cf6; --ok:#1f9d55; --warn:#c47f17; --bad:#d84a3d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
+  .wrap{max-width:760px;margin:0 auto;padding:18px 16px 40px}
+  h1{font-size:18px;margin:0 0 2px}
+  .sub{color:var(--sub);font-size:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:12px}
+  .card h2{font-size:13px;margin:0 0 10px;color:var(--sub);font-weight:600;letter-spacing:.02em}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px dashed var(--line)}
+  .row:first-of-type{border-top:0}
+  .row .k{color:var(--sub);flex:0 0 auto}
+  .row .v{flex:1 1 auto;text-align:right;word-break:break-all;font-variant-numeric:tabular-nums}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 8px;border-radius:999px}
+  .badge .dot{width:7px;height:7px;border-radius:50%}
+  .b-ok{background:#eaf7ef;color:var(--ok)} .b-ok .dot{background:var(--ok)}
+  .b-warn{background:#fdf5e6;color:var(--warn)} .b-warn .dot{background:var(--warn)}
+  .b-bad{background:#fdeceb;color:var(--bad)} .b-bad .dot{background:var(--bad)}
+  .b-idle{background:#eef1f6;color:var(--sub)} .b-idle .dot{background:#9aa1ab}
+  .alert{border-radius:10px;padding:10px 12px;margin-top:12px;font-size:13px;line-height:1.65}
+  .alert.warn{background:#fdf5e6;border:1px solid #f2dfba;color:#8a5c10}
+  .alert.bad{background:#fdeceb;border:1px solid #f6cfcb;color:#a03026}
+  .alert.ok{background:#eaf7ef;border:1px solid #cfe9d8;color:#17663f}
+  .drop{border:1.5px dashed #cfd5df;border-radius:12px;padding:22px 14px;text-align:center;color:var(--sub);
+        background:#fbfcfe;cursor:pointer;transition:.15s}
+  .drop:hover,.drop.over{border-color:var(--acc);background:#f1f6ff;color:var(--acc)}
+  .drop b{color:var(--txt);font-weight:600}
+  .drop.over b{color:var(--acc)}
+  .btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--txt);
+       padding:7px 14px;border-radius:9px;font-size:13px;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:#c6cdd8;background:#fafbfd}
+  .btn:active{transform:translateY(1px)}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .btn.pri:hover{background:#1f5ce0}
+  .btn.danger{color:var(--bad);border-color:#f0c9c5}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--sub);font-weight:500;font-size:12px;white-space:nowrap}
+  table.sys{table-layout:fixed}
+  table.sys th:nth-child(1){width:31%}
+  table.sys th:nth-child(2){width:25%}
+  table.sys th:nth-child(3){width:13%}
+  table.sys th:nth-child(4){width:9%}
+  table.sys th:nth-child(5){width:10%}
+  table.sys th:nth-child(6){width:12%}
+  table.sys td.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+  table.sys td.fam{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+  table.sys td.src{padding-right:12px}
+  table.sys td.sty,table.sys td.zh,table.sys th.sty,table.sys th.zh{white-space:nowrap;text-align:center}
+  td.name{word-break:break-all}
+  td.fam{color:var(--acc);word-break:break-all}
+  td.sty{color:var(--sub);white-space:nowrap}
+  td.num{text-align:right;color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums}
+  td.op{text-align:right;white-space:nowrap}
+  .empty{color:var(--sub);text-align:center;padding:16px 0;font-size:13px}
+  .search{width:100%;border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:13px;
+          margin-bottom:8px;outline:none;background:#fff;color:var(--txt)}
+  .search:focus{border-color:var(--acc)}
+  td.src{color:var(--sub);font-size:12px;white-space:nowrap;text-align:right}
+  .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:#eaf7ef;color:var(--ok);white-space:nowrap}
+  .tag.no{background:#eef1f6;color:var(--sub)}
+  .prevtext{font-size:19px;line-height:1.7;padding:8px 2px;word-break:break-word}
+  tr.prevrow td{border-bottom:1px solid var(--line);background:#fbfcfe}
+  .up{list-style:none;padding:0;margin:10px 0 0;font-size:12px}
+  .up li{display:flex;justify-content:space-between;gap:10px;padding:4px 0;color:var(--sub);word-break:break-all}
+  .up li .st.ok{color:var(--ok)} .up li .st.bad{color:var(--bad)}
+  details.help summary{cursor:pointer;color:var(--sub);font-size:13px;outline:none}
+  details.help .body{padding-top:8px;font-size:13px;color:#3c4148;line-height:1.75}
+  code{background:#f0f2f6;border-radius:4px;padding:1px 5px;font-size:12px;word-break:break-all}
+  .tip{font-size:12px;color:var(--sub);margin-top:8px}
+  progress{width:100%;height:6px;border:0;border-radius:4px;margin-top:8px}
+  progress::-webkit-progress-bar{background:#eef1f6;border-radius:4px}
+  progress::-webkit-progress-value{background:var(--acc);border-radius:4px}
+  @media (max-width:520px){
+    .wrap{padding:14px 12px 32px}
+    .row{gap:8px}
+    td.num,th.num{display:none}
+    table.sys th:nth-child(1){width:38%}
+    table.sys th:nth-child(2){width:30%}
+    table.sys th:nth-child(4){width:16%}
+    table.sys th:nth-child(5){width:16%}
+    table.sys th:nth-child(3),table.sys td.src,
+    table.sys th:nth-child(6),table.sys td.op{display:none}
+    table.mine th:nth-child(1),table.mine td.name{display:none}
+    table.mine{table-layout:fixed;width:100%}
+    table.mine th:nth-child(2){width:36%}
+    table.mine th:nth-child(3){width:13%}
+    table.mine th:nth-child(4){width:13%}
+    table.mine th:nth-child(6){width:38%}
+    table.mine td.fam{white-space:normal;word-break:break-all}
+    table.mine td.sty{white-space:nowrap;text-align:center}
+    table.mine td:nth-child(4){text-align:center}
+    .btn{padding:6px 10px;font-size:12px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>文档字体</h1>
+    <div class="sub">给飞牛「Office文档」应用加字体；改完字体点一次「重建索引」生效</div>
+  </header>
+
+  <div id="alert"></div>
+
+  <section class="card">
+    <h2>状态</h2>
+    <div class="row"><span class="k">Office文档</span><span class="v" id="s_app">读取中…</span></div>
+    <div class="row"><span class="k">字体索引</span><span class="v" id="s_idx">—</span></div>
+    <div class="row"><span class="k">已装字体</span><span class="v" id="s_cnt">—</span></div>
+    <div class="row"><span class="k">字体目录</span><span class="v" id="s_dir">—</span></div>
+    <div class="row"><span class="k">本机</span><span class="v" id="s_host">—</span></div>
+  </section>
+
+  <section class="card">
+    <h2>添加字体</h2>
+    <div class="drop" id="drop">
+      <b>把字体文件拖到这里</b><br>
+      支持 ttf / otf；ttc / otc 会自动拆成单款字体，woff 自动转换，woff2 请先转成 ttf
+    </div>
+    <input type="file" id="file" multiple accept=".ttf,.otf,.ttc,.otc,.tte,.ote,.woff" hidden>
+    <ul class="up" id="upList"></ul>
+    <div class="tip">上传后不会自动重启服务：正在编辑的人会被打断，所以重建由你手动点。</div>
+  </section>
+
+  <section class="card">
+    <h2>示例预览</h2>
+    <input class="search" id="sampleText" value="中文示例 字体预览 AaBbCc 0123">
+    <div class="tip">下面两张表里点「预览」即用这段文字按该字体渲染；字体文件只在你点开时才加载，列表本身不拖慢页面。</div>
+  </section>
+
+  <section class="card">
+    <h2>已装字体</h2>
+    <table class="mine">
+      <thead><tr><th>文件</th><th>英文字体名</th><th>字重</th><th>中文</th><th class="num">大小</th><th class="op"></th></tr></thead>
+      <tbody id="fonts"><tr><td colspan="6" class="empty">读取中…</td></tr></tbody>
+    </table>
+    <div class="tip">OnlyOffice 的字体下拉只认英文字体名，列表里的名字就是你要搜的词。</div>
+    <div id="rejectsBox" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>系统字体与投送目录（只读）<span id="s_syscnt" class="tip" style="display:inline;margin-left:6px"></span></h2>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input class="search" id="sysSearch" placeholder="搜族名或文件名，例如 SimSun / 宋体 / Noto" style="margin-bottom:0">
+      <select class="search" id="zhFilter" style="width:auto;margin-bottom:0">
+        <option value="all">全部</option>
+        <option value="zh">只看中文</option>
+        <option value="nozh">只看无中文</option>
+      </select>
+    </div>
+    <table class="sys">
+      <thead><tr><th>字体族名</th><th>文件</th><th class="src">来源</th><th class="sty">字重</th><th class="zh">中文</th><th class="op"></th></tr></thead>
+      <tbody id="sysFonts"><tr><td colspan="6" class="empty">读取中…</td></tr></tbody>
+    </table>
+    <div class="tip">系统自带字体与投送目录里已有的字体只在这里列出、不支持在页面删除；只有「本应用投送」的才归本应用管理。</div>
+  </section>
+
+  <section class="card">
+    <h2>维护</h2>
+    <div class="row"><span class="k">上次重建</span><span class="v" id="s_reb">—</span></div>
+    <div class="btns">
+      <button class="btn pri" id="btnRebuild">重建索引</button>
+      <button class="btn" id="btnResync">重新投送</button>
+      <button class="btn" id="btnProbe">重新探测</button>
+      <button class="btn" id="btnLog">查看日志</button>
+    </div>
+    <progress id="prog" hidden></progress>
+    <pre id="logBox" hidden style="max-height:260px;overflow:auto;background:#f7f8fa;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap"></pre>
+    <div class="tip">重建会调用「Office文档」自带的字体索引命令，再重启相关服务；1~2 分钟，ARM 设备更久。</div>
+  </section>
+
+  <details class="card help">
+    <summary>看不见字体？常见原因与英文名对照</summary>
+    <div class="body">
+      <p><b>1. 字体下拉里搜不到</b>：必须用英文族名搜，搜中文名无效。常见对照：宋体 <code>SimSun</code>、黑体 <code>SimHei</code>、仿宋 <code>FangSong</code>、楷体 <code>KaiTi</code>、微软雅黑 <code>Microsoft YaHei</code>、思源黑体 <code>Source Han Sans SC</code> / <code>Noto Sans CJK SC</code>。</p>
+      <p><b>2. 中文文档显示方框</b>：容器/系统里没有中文字体，上传一份 <code>Noto Sans CJK</code>，或直接从 C 盘 Windows 拷 <code>simsun.ttc</code> / <code>msyh.ttc</code> 拖进来（会自动拆成 SimSun / NSimSun、微软雅黑 / 微软雅黑 UI 单款），再点重建。</p>
+      <p><b>3. 上传被拒</b>：从安卓系统抠出来的字体、来源不明的字体经常内部结构损坏，OnlyOffice 会直接拒绝加载，本页也会在上传时拒收。</p>
+      <p><b>4. Office文档应用升级后字体消失</b>：字体文件不会丢，是索引被重置。页面顶部会出现提示，点一次「重建索引」即可恢复。</p>
+      <p><b>5. 改了字体还是旧样子</b>：先强制刷新页面（Ctrl+Shift+R），8.1.3 之前的 Office文档应用还需清浏览器缓存。</p>
+      <p><b>6. 浏览器里正常，飞牛 App 里还是旧字体</b>：App 内置浏览组件会缓存旧的字体清单，清浏览器缓存对它无效。到手机「设置 → 应用管理 → 飞牛 → 存储 → 清除缓存」后再打开文档（只清缓存，不要清数据，清数据会退出登录）。也可以直接用手机浏览器登录 fnOS 打开文档，不受 App 缓存影响。</p>
+    </div>
+  </details>
+</div>
+
+<script>
+(function(){
+  // 统一网关下页面地址是 /app/fnfonts，独立端口下是 /；两种都按当前路径推导
+  var P = location.pathname.replace(/\/+$/, '');
+  var BASE = P + '/';
+  var $ = function(id){ return document.getElementById(id); };
+  var state = null;
+
+  function api(action, opts){
+    return fetch(BASE + 'api/' + action, Object.assign({cache:'no-store'}, opts||{}))
+      .then(function(r){ return r.text(); })
+      .then(function(t){ try { return JSON.parse(t); } catch(e){ return {ok:false,msg:t.slice(0,200)}; } });
+  }
+  function post(action, body){
+    return fetch(BASE + 'api/' + action, {
+      method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body: body
+    }).then(function(r){ return r.json(); });
+  }
+  function esc(s){
+    return String(s==null?'':s).replace(/[&<>"]/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    });
+  }
+  function fmtSize(n){
+    n = Number(n)||0;
+    if(n > 1048576) return (n/1048576).toFixed(1)+' MB';
+    if(n > 1024) return Math.round(n/1024)+' KB';
+    return n+' B';
+  }
+  function badge(cls, text){ return '<span class="badge '+cls+'"><i class="dot"></i>'+esc(text)+'</span>'; }
+
+  function render(st){
+    state = st;
+    var probe = st.probe|0;
+
+    $('s_app').innerHTML = probe
+      ? esc(st.appver ? ('已就绪 · v'+st.appver) : '已就绪')
+      : '<span style="color:var(--bad)">未就绪</span>';
+    $('s_dir').textContent = st.fontdir || '—';
+    $('s_host').textContent = (st.arch || '?') + (st.memmb ? ' · 可用内存 ' + st.memmb + ' MB' : '');
+
+    var rb = st.rebuild || {};
+    var stMap = {
+      running: badge('b-warn','重建中'),
+      ok: badge('b-ok','正常'),
+      fail: badge('b-bad','上次失败'),
+      idle: badge('b-idle','未重建过')
+    };
+    $('s_idx').innerHTML = (stMap[rb.state] || stMap.idle) + (rb.note ? ' <span style="color:var(--sub);font-size:12px">'+esc(rb.note)+'</span>' : '');
+    $('s_reb').textContent = (rb.time || '—') + (rb.state==='running'?' · 进行中':'');
+
+    var list = st.fonts || [];
+    $('s_cnt').textContent = list.length ? (list.length + ' 个') : '未添加';
+    var tb = $('fonts');
+    if(!list.length){
+      tb.innerHTML = '<tr><td colspan="6" class="empty">还没有添加字体</td></tr>';
+    } else {
+      tb.innerHTML = list.map(function(f){
+        var fam = (f.family && f.family !== '?') ? f.family : '未识别';
+        var zh = (f.zh|0) ? '<span class="tag">中文</span>' : '<span class="tag no">无中文</span>';
+        return '<tr>'
+          + '<td class="name">'+esc(f.name)+'</td>'
+          + '<td class="fam">'+esc(fam)+'</td>'
+          + '<td class="sty">'+esc(styName(f.style))+'</td>'
+          + '<td>'+zh+'</td>'
+          + '<td class="num">'+fmtSize(f.size)+'</td>'
+          + '<td class="op">'
+          +   '<button class="btn" data-prev="'+esc(f.path||'')+'">预览</button> '
+          +   '<button class="btn danger" data-del="'+esc(f.name)+'">删除</button>'
+          + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+
+    renderSys();
+    renderRejects(st);
+
+    var alerts = [];
+    if(!probe){
+      alerts.push('<div class="alert bad"><b>没有找到可用的Office文档应用。</b><br>'
+        + '已尝试 <code>' + esc(st.appdir || '（未识别）') + '</code>；'
+        + '若应用确实已安装，请在 <code>/etc/fnfonts/fnfonts.conf</code> 里填写 <code>FN_APP_NAME</code> / <code>FN_APP_DIR</code> 后点「重新探测」。</div>');
+    }
+    if((st.appver_changed|0) === 1){
+      alerts.push('<div class="alert warn"><b>Office文档应用已升级</b>（当前 v' + esc(st.appver||'?') + '）。'
+        + '升级会重置字体索引，字体文件仍在，点一次「重建索引」即可恢复。</div>');
+    }
+    if((st.queued|0) > 0){
+      alerts.push('<div class="alert bad"><b>队列里还有 ' + (st.queued|0) + ' 个请求没被处理。</b>'
+        + '后台的动作单元没在跑（常见原因：一次拖入太多文件，systemd 启动限速把单元打成 failed）。'
+        + '这些字体不会自动生效，需要先修好单元再重试。</div>');
+    }
+    if((st.pending_fonts|0) > 0){
+      alerts.push('<div class="alert ok"><b>有 ' + (st.pending_fonts|0) + ' 个字体已投送到字体目录。</b>'
+        + '点「重建索引」后才会出现在「Office文档」应用的字体菜单里。</div>');
+    }
+    if((st.memmb|0) && (st.memmb|0) < 700){
+      alerts.push('<div class="alert warn">可用内存只剩 <b>' + (st.memmb|0) + ' MB</b>，重建索引时可能被系统杀掉。'
+        + '建议先关掉其它占用高的应用再点重建。</div>');
+    }
+    if((st.deploy_exists|0) === 0 && probe){
+      alerts.push('<div class="alert warn">字体目录 <code>' + esc(st.deploydir||'') + '</code> 不存在，重建时会自动创建。</div>');
+    }
+    $('alert').innerHTML = alerts.join('');
+
+    var running = rb.state === 'running';
+    $('prog').hidden = !running;
+    $('btnRebuild').disabled = running;
+    $('btnRebuild').textContent = running ? '重建中…' : '重建索引';
+  }
+
+  function refresh(){
+    return api('state').then(function(st){ if(st && st.fonts) render(st); else render({fonts:[]}); })
+      .catch(function(){ render({probe:0, fonts:[]}); })
+      .then(function(){
+        var running = state && state.rebuild && state.rebuild.state === 'running';
+        setTimeout(refresh, running ? 1500 : 5000);
+        return running;
+      });
+  }
+
+  // --- 系统字体（只读） ---
+  function renderSys(){
+    var tb = $('sysFonts');
+    if(!tb) return;
+    var all = (state && state.system_fonts) || [];
+    var kw = ($('sysSearch') && $('sysSearch').value || '').trim().toLowerCase();
+    var zf = ($('zhFilter') && $('zhFilter').value) || 'all';
+    var rows = all.filter(function(f){
+      var z = (f.zh|0) ? 1 : 0;
+      if(zf === 'zh' && !z) return false;
+      if(zf === 'nozh' && z) return false;
+      if(!kw) return true;
+      return ((f.family || '') + ' ' + (f.name || '')).toLowerCase().indexOf(kw) >= 0;
+    });
+    if($('s_syscnt')){
+      if(!all.length){
+        $('s_syscnt').textContent = '';
+      } else {
+        var zhc = all.filter(function(f){ return (f.zh|0) ? 1 : 0; }).length;
+        var txt = '总计 ' + all.length + ' 条 · 中文 ' + zhc + ' 条';
+        if(rows.length !== all.length) txt += '（筛出 ' + rows.length + '）';
+        $('s_syscnt').textContent = txt;
+      }
+    }
+    if(!rows.length){
+      tb.innerHTML = '<tr><td colspan="6" class="empty">'
+        + (all.length ? '没有匹配的字体' : '暂时读不到字体清单（点「重新探测」刷新）') + '</td></tr>';
+      return;
+    }
+    var srcMap = {app:'本应用投送', custom:'投送目录', sys:'系统'};
+    var shown = rows.slice(0, 400);
+    var html = shown.map(function(f){
+      var zh = (f.zh|0) ? '<span class="tag">中文</span>' : '<span class="tag no">无中文</span>';
+      return '<tr><td class="fam">' + esc(f.family || '?') + '</td>'
+        + '<td class="name">' + esc(f.name) + '</td>'
+        + '<td class="src">' + esc(srcMap[f.source] || f.source || '') + '</td>'
+        + '<td>' + esc(styName(f.style)) + '</td>'
+        + '<td>' + zh + '</td>'
+        + '<td class="op"><button class="btn" data-prev="' + esc(f.path || '') + '">预览</button></td></tr>';
+    }).join('');
+    if(rows.length > shown.length){
+      html += '<tr><td colspan="6" class="empty">还有 ' + (rows.length - shown.length) + ' 条，输入关键词继续筛选</td></tr>';
+    }
+    tb.innerHTML = html;
+  }
+
+  // 字重显示名：Regular/Bold/Light 直接看英文容易混，统一给中文名
+  var STY_MAP = {
+    regular:'常规', normal:'常规', bold:'粗体', light:'细体', italic:'斜体',
+    oblique:'斜体', medium:'中等', book:'常规', black:'特粗', heavy:'重黑',
+    thin:'极细', semibold:'半粗', 'semi bold':'半粗', semilight:'半细',
+    'semi light':'半细', extralight:'超细', extrabold:'超粗',
+    'extra light':'超细', 'extra bold':'超粗'
+  };
+  function styName(s){
+    if(!s) return '—';
+    // fontconfig 的 style 形如 "Regular,Normal,obyčejné,Standard,Κανονικά,..."，
+    // 只认第一个词；单值字体（如 Bold、Light）也走同一条路径
+    var first = String(s).split(',')[0].replace(/\s+/g, ' ').trim();
+    if(!first) return '—';
+    return STY_MAP[first.toLowerCase()] || first;
+  }
+
+  // --- 最近被跳过的上传 ---
+  function renderRejects(st){
+    var box = $('rejectsBox');
+    if(!box) return;
+    var rej = (st && st.rejects) || [];
+    if(!rej.length){ box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = '<div class="tip" style="display:flex;align-items:center;gap:8px">'
+      + '<span><b>最近被跳过</b>（同族已存在或字体无法解析）</span>'
+      + '<button class="btn" id="btnClearRej" style="margin-left:auto">清除记录</button></div><ul class="up">'
+      + rej.slice(-5).reverse().map(function(r){
+          return '<li><span>' + esc(r.name) + '<span style="color:var(--sub)"> · ' + esc(r.time) + '</span></span>'
+            + '<span class="st bad">' + esc(r.reason) + '</span></li>';
+        }).join('') + '</ul>';
+    var cb = $('btnClearRej');
+    if(cb){
+      cb.addEventListener('click', function(){
+        cb.disabled = true;
+        post('req', 'verb=clearrejects').then(function(j){
+          if(!j.ok) alert(j.msg || '清除失败');
+          refresh();
+        });
+      });
+    }
+  }
+
+  // --- 字体预览（点开才加载字体文件） ---
+  var prevSeq = 0;
+  function sampleText(){
+    var el = $('sampleText');
+    var t = el && el.value ? el.value : '中文示例 AaBbCc 0123';
+    return t;
+  }
+  function togglePreview(btn){
+    var tr = btn.closest('tr');
+    if(!tr) return;
+    var next = tr.nextElementSibling;
+    if(tr.getAttribute('data-open') === '1'){
+      if(next && next.classList && next.classList.contains('prevrow')) next.parentNode.removeChild(next);
+      tr.setAttribute('data-open','0');
+      btn.textContent = '预览';
+      return;
+    }
+    var path = btn.getAttribute('data-prev') || '';
+    if(!path){ btn.textContent = '无路径'; return; }
+    var ext = (path.split('.').pop() || '').toLowerCase();
+    var cols = tr.children.length;
+    if(ext === 'ttc' || ext === 'otc'){
+      var prow0 = document.createElement('tr');
+      prow0.className = 'prevrow';
+      prow0.innerHTML = '<td colspan="' + cols + '"><div class="tip" style="margin:0">'
+        + '这是字体集合文件（.' + ext + '），浏览器不能从集合里取单款字体，所以无法内嵌预览。'
+        + '点一次「重建索引」，本应用会把它拆成单款字体再投送，拆完就能预览。'
+        + '</div></td>';
+      tr.parentNode.insertBefore(prow0, tr.nextSibling);
+      tr.setAttribute('data-open','1');
+      btn.textContent = '收起';
+      return;
+    }
+    var fam = 'fnprev' + (++prevSeq);
+    var st = document.createElement('style');
+    st.textContent = '@font-face{font-family:"' + fam + '";src:url("' + BASE + 'api/font?p=' + encodeURIComponent(path) + '");}';
+    st.setAttribute('data-for', fam);
+    document.head.appendChild(st);
+    var prow = document.createElement('tr');
+    prow.className = 'prevrow';
+    prow.innerHTML = '<td colspan="' + cols + '"><div class="prevtext" style="font-family:\'' + fam + '\',serif">'
+      + esc(sampleText()) + '</div></td>';
+    tr.parentNode.insertBefore(prow, tr.nextSibling);
+    tr.setAttribute('data-open','1');
+    btn.textContent = '收起';
+  }
+
+  // --- 上传 ---
+  function uploadOne(file, li){
+    return fetch(BASE + 'api/upload', {
+      method:'POST', headers:{'Content-Type':'application/octet-stream','X-Font-Name':encodeURIComponent(file.name)}, body:file
+    }).then(function(r){ return r.json(); })
+      .then(function(j){
+        li.querySelector('.st').className = 'st ' + (j.ok ? 'ok' : 'bad');
+        li.querySelector('.st').textContent = j.msg || (j.ok ? '已上传' : '失败');
+        return j.ok;
+      })
+      .catch(function(){
+        li.querySelector('.st').className = 'st bad';
+        li.querySelector('.st').textContent = '网络错误';
+        return false;
+      });
+  }
+  function handleFiles(files){
+    var arr = Array.prototype.slice.call(files || []);
+    if(!arr.length) return;
+    var list = $('upList');
+    var okCount = 0, chain = Promise.resolve();
+    arr.forEach(function(f){
+      var li = document.createElement('li');
+      li.innerHTML = '<span>'+esc(f.name)+'</span><span class="st">排队…</span>';
+      list.appendChild(li);
+      chain = chain.then(function(){ return uploadOne(f, li); }).then(function(ok){ if(ok) okCount++; });
+    });
+    chain.then(function(){
+      refresh();
+      setTimeout(refresh, 2000);
+      setTimeout(refresh, 6000);
+      if(okCount) {
+        $('btnRebuild').classList.add('pri');
+        var a = document.createElement('div');
+        a.className = 'alert ok';
+        a.innerHTML = '<b>已提交 ' + okCount + ' 个字体文件。</b>同族名（系统或投送目录里已有同一族）的会被跳过并显示在「最近被跳过」里；点「重建索引」后才会出现在「Office文档」的字体列表里。';
+        $('alert').appendChild(a);
+      }
+    });
+  }
+
+  if($('sysSearch')){
+    $('sysSearch').addEventListener('input', function(){ renderSys(); });
+  }
+  if($('zhFilter')){
+    $('zhFilter').addEventListener('change', function(){ renderSys(); });
+  }
+  if($('sampleText')){
+    try {
+      var saved = localStorage.getItem('fnfonts.sample');
+      if(saved) $('sampleText').value = saved;
+    } catch(e){}
+    $('sampleText').addEventListener('input', function(){
+      try { localStorage.setItem('fnfonts.sample', this.value); } catch(e){}
+    });
+  }
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute('data-prev') !== null){
+      e.preventDefault();
+      togglePreview(t);
+    }
+  });
+  $('drop').addEventListener('click', function(){ $('file').click(); });
+  $('file').addEventListener('change', function(){ handleFiles(this.files); this.value=''; });
+  ['dragenter','dragover'].forEach(function(ev){
+    $('drop').addEventListener(ev, function(e){ e.preventDefault(); this.classList.add('over'); });
+  });
+  ['dragleave','drop'].forEach(function(ev){
+    $('drop').addEventListener(ev, function(e){ e.preventDefault(); this.classList.remove('over'); });
+  });
+  $('drop').addEventListener('drop', function(e){
+    handleFiles(e.dataTransfer && e.dataTransfer.files);
+  });
+
+  // --- 删除 / 重建 / 其它 ---
+  $('fonts').addEventListener('click', function(e){
+    var btn = e.target.closest('button[data-del]');
+    if(!btn) return;
+    var name = btn.getAttribute('data-del');
+    if(!confirm('删除字体 ' + name + '？删完记得重建索引。')) return;
+    btn.disabled = true;
+    post('req', 'verb=fontdel&a1=' + encodeURIComponent(name)).then(function(j){
+      if(!j.ok) alert(j.msg || '删除失败');
+      refresh();
+    });
+  });
+
+  $('btnRebuild').addEventListener('click', function(){
+    if(!confirm('重建字体索引会重启「Office文档」相关服务，正在编辑的人会短暂中断。继续？')) return;
+    $('btnRebuild').disabled = true;
+    post('req', 'verb=rebuild').then(function(j){
+      if(!j.ok) { alert(j.msg || '请求失败'); $('btnRebuild').disabled = false; }
+      refresh();
+    });
+  });
+  $('btnResync').addEventListener('click', function(){
+    post('req', 'verb=resync').then(function(j){ if(!j.ok) alert(j.msg||'失败'); refresh(); });
+  });
+  $('btnProbe').addEventListener('click', function(){
+    post('req', 'verb=probe').then(function(j){ if(!j.ok) alert(j.msg||'失败'); refresh(); });
+  });
+  $('btnLog').addEventListener('click', function(){
+    var box = $('logBox');
+    if(!box.hidden){ box.hidden = true; return; }
+    fetch(BASE + 'api/log', {cache:'no-store'}).then(function(r){ return r.text(); })
+      .then(function(t){ box.textContent = t || '暂无日志'; box.hidden = false; });
+  });
+
+  refresh();
+})();
+</script>
+</body>
+</html>

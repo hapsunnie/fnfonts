@@ -1,0 +1,27 @@
+[
+  {
+    "stepTitle": "文档字体",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "本应用是飞牛自带「文档」应用（ONLYOFFICE）的字体管家：给那个应用加字体、重建字体索引，不需要登 SSH 敲命令。"
+      },
+      {
+        "type": "tips",
+        "helpText": "安装动作仅限：落位程序到 /usr/local/fnfonts、写 /etc/fnfonts/fnfonts.conf、在 /var/lib/fnfonts 放状态与动作队列、注册自有的 fnfonts-action.path 与 fnfonts-action.service 两个单元。「文档」应用的文件一律不改动——只投字体、调它自带的索引重建动作、重启它自己的服务。"
+      },
+      {
+        "type": "tips",
+        "helpText": "前置：「文档」应用不是必须已经安装。没装时字体仍可先入库；等「文档」装好后打开本应用点「重新探测」，再点「重建索引」即可。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_fontdir",
+        "label": "字体目录（留空自动）",
+        "initValue": "",
+        "description": "留空时：有 /vol1 就放 /vol1/fnfonts/fonts，否则放 /var/lib/fnfonts/fonts。放存储空间的好处是系统升级、应用重装都不会丢。",
+        "rules": []
+      }
+    ]
+  }
+]

@@ -1,0 +1,35 @@
+[
+  {
+    "stepTitle": "文档字体设置",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_fontdir",
+        "label": "字体目录",
+        "initValue": "",
+        "description": "字体真源目录，改完会重新投送一次。",
+        "rules": []
+      },
+      {
+        "type": "text",
+        "field": "wizard_appname",
+        "label": "文档应用名",
+        "initValue": "trim.docs",
+        "description": "飞牛官方「文档」应用的应用名，一般不用改。",
+        "rules": []
+      },
+      {
+        "type": "text",
+        "field": "wizard_action",
+        "label": "重建索引动作名（留空自动探测）",
+        "initValue": "",
+        "description": "调用 cmd/main 时的动作名；留空会从 main 的无参输出里自动找。",
+        "rules": []
+      },
+      {
+        "type": "tips",
+        "helpText": "保存后重新投送字体并刷新探测。飞牛升级「文档」应用后若动作名或服务名变了，页面会报「文档应用未就绪」，在这里改一下即可，不用重装。"
+      }
+    ]
+  }
+]

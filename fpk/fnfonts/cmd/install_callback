@@ -1,0 +1,66 @@
+#!/bin/bash
+# fnfonts · 安装完成：落位程序、注册动作队列单元、首次探测
+# 路径全部来自 TRIM_*，不硬编码（官方要求）
+set -u
+
+VAR="${TRIM_PKGVAR:-/var/apps/fnfonts/var}"
+ETC="${TRIM_PKGETC:-/var/apps/fnfonts/etc}"
+DEST="${TRIM_APPDEST:-/var/apps/fnfonts/target}"
+LOG="$VAR/install.log"
+
+mkdir -p "$VAR" "$ETC" 2>/dev/null
+
+setkey() {
+    local k="$1" v="$2" line
+    line="$k=$v"
+    if grep -q "^$k=" "$ETC/fnfonts.conf" 2>/dev/null; then
+        awk -v k="$k" -v l="$line" 'BEGIN{FS=OFS="="} $1==k{print l; next} {print}' "$ETC/fnfonts.conf" > "$ETC/fnfonts.conf.tmp" && mv -f "$ETC/fnfonts.conf.tmp" "$ETC/fnfonts.conf"
+    else
+        printf '%s\n' "$line" >> "$ETC/fnfonts.conf"
+    fi
+}
+
+{
+    echo "== install_callback $(date '+%F %T')"
+    echo "DEST=$DEST"
+    echo "ETC=$ETC"
+    echo "VAR=$VAR"
+    echo "USER=${TRIM_USERNAME:-none}"
+
+    if [ -z "${TRIM_APPDEST:-}" ] || [ ! -d "$DEST/bin" ]; then
+        echo "[x] TRIM_APPDEST 无效，无法落位"
+        exit 1
+    fi
+
+    chmod +x "$DEST/bin/fnfonts" 2>/dev/null
+    chmod +x "$DEST/bin/fnfontd.py" 2>/dev/null
+
+    # 动作队列单元用固定入口脚本路径，这里把应用目录链过去
+    mkdir -p /usr/local 2>/dev/null
+    ln -sfn "$DEST" /usr/local/fnfonts && echo "link: /usr/local/fnfonts -> $DEST"
+
+    mkdir -p "$VAR/action/q" "$VAR/fonts" 2>/dev/null
+    chmod 0775 "$VAR" "$VAR/action" "$VAR/action/q" 2>/dev/null
+
+    if [ ! -f "$ETC/fnfonts.conf" ]; then
+        cp -f "$DEST/etc/fnfonts.conf" "$ETC/fnfonts.conf" 2>/dev/null && echo "conf: $ETC/fnfonts.conf"
+    else
+        echo "conf: 已存在，保留用户配置"
+    fi
+    setkey FN_UI_DIR "$DEST/ui"
+    setkey FN_STATE "$VAR"
+
+    for u in fnfonts-action.path fnfonts-action.service; do
+        if [ -f "$DEST/systemd/$u" ]; then
+            sed -e "s#__VAR__#$VAR#g" -e "s#__ETC__#$ETC#g" "$DEST/systemd/$u" > "/etc/systemd/system/$u" 2>/dev/null && echo "unit: /etc/systemd/system/$u"
+        fi
+    done
+    systemctl daemon-reload 2>/dev/null
+    chmod 0664 /etc/systemd/system/fnfonts-action.path /etc/systemd/system/fnfonts-action.service 2>/dev/null
+    systemctl enable --now fnfonts-action.path >/dev/null 2>&1 && echo "path unit: enabled"
+
+    FN_CONF="$ETC/fnfonts.conf" FN_STATE="$VAR" "$DEST/bin/fnfonts" __install
+    echo "== __install rc=$?"
+} 2>&1 | tee -a "$LOG"
+
+exit 0

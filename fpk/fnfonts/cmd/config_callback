@@ -1,0 +1,30 @@
+#!/bin/bash
+# fnfonts · 运行设置提交：写回配置并重新探测
+set -u
+
+ETC="${TRIM_PKGETC:-/var/apps/fnfonts/etc}"
+VAR="${TRIM_PKGVAR:-/var/apps/fnfonts/var}"
+DEST="${TRIM_APPDEST:-/var/apps/fnfonts/target}"
+CONF="$ETC/fnfonts.conf"
+
+setkey() {
+    local k="$1" v="$2" line
+    line="$k=$v"
+    [ -f "$CONF" ] || : > "$CONF"
+    if grep -q "^$k=" "$CONF" 2>/dev/null; then
+        awk -v k="$k" -v l="$line" 'BEGIN{FS=OFS="="} $1==k{print l; next} {print}' "$CONF" > "$CONF.tmp" && mv -f "$CONF.tmp" "$CONF"
+    else
+        printf '%s\n' "$line" >> "$CONF"
+    fi
+}
+
+[ -n "${wizard_fontdir:-}" ] && setkey FN_FONT_DIR "$wizard_fontdir"
+[ -n "${wizard_appname:-}" ] && setkey FN_APP_NAME "$wizard_appname"
+[ -n "${wizard_action:-}" ]  && setkey FN_REBUILD_ACTION "$wizard_action"
+setkey FN_UI_DIR "$DEST/ui"
+setkey FN_STATE "$VAR"
+
+if [ -x "$DEST/bin/fnfonts" ]; then
+    FN_CONF="$CONF" FN_STATE="$VAR" "$DEST/bin/fnfonts" resync >/dev/null 2>&1
+fi
+exit 0

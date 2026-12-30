@@ -1,0 +1,735 @@
+#!/bin/bash
+# =============================================================================
+#  fnfonts · 文档字体管家
+#  作用：把自定义字体投递给飞牛官方「Office文档」应用（trim.docs，基于 ONLYOFFICE），
+#        并调用官方封装的动作重建字体索引、重启相关服务。
+#  边界：只写字体目录、只调 trim.docs 自带的 cmd/main 动作、只重启 trim-docs-* 单元。
+#        不改官方应用的任何文件，不碰其它服务，不动存储空间里的业务数据。
+# =============================================================================
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+
+CONF=${FN_CONF:-/etc/fnfonts/fnfonts.conf}
+STATE=${FN_STATE:-/var/lib/fnfonts}
+Q="$STATE/action/q"
+DONE="$STATE/action/done"
+
+say() { printf '%s\n' "$*"; }
+err() { printf '[x] %s\n' "$*" >&2; }
+tst() { date '+%F %T'; }
+
+# --- 配置 ---------------------------------------------------------------------
+FN_APP_NAME="trim.docs"
+FN_APP_DIR=""
+FN_REBUILD_ACTION=""
+FN_SERVICES="trim-docs-docservice trim-docs-fileconverter"
+FN_FONT_DIR=""
+FN_DEPLOY_DIR="/usr/share/fonts/truetype/custom"
+# 环境变量优先于配置文件（便于单次临时放开同族拦截）
+FN_ALLOW_DUP_ENV=${FN_ALLOW_DUP:-}
+if [ -r "$CONF" ]; then
+    . "$CONF"
+fi
+[ -n "${FN_ALLOW_DUP_ENV:-}" ] && FN_ALLOW_DUP=$FN_ALLOW_DUP_ENV
+[ -n "${FN_ALLOW_DUP:-}" ] || FN_ALLOW_DUP=0
+[ -n "${FN_FONT_DIR:-}" ] || FN_FONT_DIR="$STATE/fonts"
+APP_DIR="${FN_APP_DIR:-/var/apps/$FN_APP_NAME}"
+CMD_DIR="$APP_DIR/cmd"
+FONTS_TSV="$STATE/fonts.tsv"
+DEPLOYED="$STATE/deployed.list"
+REB_TSV="$STATE/rebuild.tsv"
+REB_LOG="$STATE/rebuild.log"
+UI_TSV="$STATE/ui.tsv"
+APPVER="$STATE/appver.seen"
+SYS_TSV="$STATE/sys.tsv"
+REJ_TSV="$STATE/rejects.tsv"
+
+# --- 运行环境 -----------------------------------------------------------------
+# 内置 fontTools 随应用分发（app/vendor），用系统自带的 python 直接跑，不依赖 pip
+SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+PY=""
+for c in python3 python; do
+    command -v "$c" >/dev/null 2>&1 && { PY=$(command -v "$c"); break; }
+done
+FONTCONV=""
+for c in "$SELF_DIR/fontconv.py" /usr/local/fnfonts/bin/fontconv.py \
+         /var/apps/fnfonts/target/bin/fontconv.py; do
+    [ -f "$c" ] && { FONTCONV="$c"; break; }
+done
+
+# --- 基础 ---------------------------------------------------------------------
+ensure_dirs() {
+    mkdir -p "$STATE" "$Q" "$DONE" "$FN_FONT_DIR" 2>/dev/null
+    chmod 0755 "$STATE" "$STATE/action" "$DONE" 2>/dev/null
+    chmod 0777 "$Q" 2>/dev/null
+    chmod 0755 "$FN_FONT_DIR" 2>/dev/null
+    # 页面服务是以应用自己的普通用户身份跑的，状态文件必须世界可读；
+    # 应用中心安装/升级会把 @appdata 里的文件收成 0700，所以每次动作入口都自愈一次。
+    local f
+    for f in "$UI_TSV" "$FONTS_TSV" "$SYS_TSV" "$REB_TSV" "$REB_LOG" "$REJ_TSV" \
+             "$DEPLOYED" "$APPVER"; do
+        [ -e "$f" ] && chmod 0644 "$f" 2>/dev/null
+    done
+    return 0
+}
+
+kv() {
+    local v="${2:-}"
+    v=${v//$'\t'/ }
+    v=${v//$'\n'/ }
+    printf '%s\t%s\n' "$1" "$v" >> "$UI_TSV.tmp"
+}
+
+find_appdir() {
+    if [ -d "$APP_DIR/cmd" ]; then printf '%s' "$APP_DIR"; return 0; fi
+    local c
+    for c in /var/apps/trim.docs /var/apps/trim.office /var/apps/trim.docsrv /var/apps/onlyoffice; do
+        [ -d "$c/cmd" ] && { printf '%s' "$c"; return 0; }
+    done
+    for c in /var/apps/trim.*; do
+        [ -d "$c/cmd" ] && [ -f "$c/cmd/main" ] && { printf '%s' "$c"; return 0; }
+    done
+    return 1
+}
+
+app_version() {
+    local m="$APP_DIR/manifest" v=""
+    [ -r "$m" ] || { printf ''; return 0; }
+    v=$(grep -i '^[[:space:]]*version[[:space:]]*=' "$m" 2>/dev/null | head -1 | sed 's/^[^=]*=[[:space:]]*//' | tr -d '\r"')
+    printf '%s' "$v"
+}
+
+detect_action() {
+    if [ -n "$FN_REBUILD_ACTION" ]; then printf '%s' "$FN_REBUILD_ACTION"; return 0; fi
+    local out="" cand
+    [ -f "$CMD_DIR/main" ] || return 1
+    out=$(cd "$CMD_DIR" 2>/dev/null && (bash main 2>&1 || true) | head -80)
+    for cand in gen_all_fonts gen-all-fonts gen_allfonts gen-fonts genfonts genfont allfonts; do
+        case "$out" in *"$cand"*) printf '%s' "$cand"; return 0 ;; esac
+    done
+    printf 'gen_all_fonts'
+}
+
+live_services() {
+    local s out="" u
+    for s in $FN_SERVICES; do
+        systemctl cat "$s" >/dev/null 2>&1 && out="$out $s"
+    done
+    if [ -z "${out// /}" ]; then
+        for u in $(systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null | awk '{print $1}' | grep -E '^trim.*(docs|office)'); do
+            out="$out ${u%.service}"
+        done
+    fi
+    printf '%s' "${out# }"
+}
+
+# --- 字体 ---------------------------------------------------------------------
+font_family() {
+    local f="$1"
+    command -v fc-scan >/dev/null 2>&1 || { printf ''; return 0; }
+    fc-scan --format '%{family}\n' "$f" 2>/dev/null | head -3 | tr '\n' ',' | sed 's/,$//; s/,/, /g'
+}
+
+# 字重/样式（Regular/Bold/Light/Italic…）：同族不同字重是不同字体文件，
+# 判重必须带上它，否则微软雅黑的常规/细/粗、等线的 Regular/Bold/Light 会互相判成重复。
+font_style() {
+    command -v fc-scan >/dev/null 2>&1 || { printf ''; return 0; }
+    fc-scan --format '%{style}\n' "$1" 2>/dev/null | head -1 | tr -d '\r'
+}
+
+font_ok() {
+    local f="$1" magic
+    [ -f "$f" ] && [ -s "$f" ] || return 1
+    magic=$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    case "$magic" in
+        00010000|4f54544f|74727565|74746366|774f4646|774f4632) ;;
+        *) return 1 ;;
+    esac
+    if command -v fc-scan >/dev/null 2>&1; then
+        [ -n "$(font_family "$f")" ] || return 1
+    fi
+    return 0
+}
+
+# 上传允许的扩展名：集合字体(ttc/otc)与网页字体(woff)先由内置转换器拆开/还原再入库
+font_ext_ok() {
+    case "${1##*/}" in
+        *.ttf|*.TTF|*.otf|*.OTF|*.ttc|*.TTC|*.otc|*.OTC|*.tte|*.TTE|*.ote|*.OTE|*.woff|*.WOFF|*.woff2|*.WOFF2) return 0 ;;
+    esac
+    return 1
+}
+
+# 投送目录只认原生 sfnt：集合字体进去会让官方索引的「族名↔字体编号」错位，
+# 网页字体结构上就不是 sfnt，「Office文档」读不出来
+deploy_ext_ok() {
+    case "${1##*/}" in
+        *.ttf|*.TTF|*.otf|*.OTF|*.tte|*.TTE|*.ote|*.OTE) return 0 ;;
+    esac
+    return 1
+}
+
+safe_name() {
+    local b="${1##*/}"
+    b=${b//\//_}
+    b=${b//$'\n'/}
+    b=${b//$'\r'/}
+    case "$b" in ''|.|..) b="font.bin" ;; esac
+    printf '%s' "$b"
+}
+
+sync_all() {
+    mkdir -p "$FN_DEPLOY_DIR" 2>/dev/null
+    chmod 0755 "$FN_DEPLOY_DIR" 2>/dev/null
+    local f base n=0
+    : > "$DEPLOYED.tmp"
+    for f in "$FN_FONT_DIR"/*; do
+        [ -f "$f" ] || continue
+        base="${f##*/}"
+        deploy_ext_ok "$base" || continue
+        if [ ! -f "$FN_DEPLOY_DIR/$base" ] || ! cmp -s "$f" "$FN_DEPLOY_DIR/$base"; then
+            cp -f "$f" "$FN_DEPLOY_DIR/$base" 2>/dev/null || { err "投递失败: $base"; continue; }
+        fi
+        chmod 0644 "$FN_DEPLOY_DIR/$base" 2>/dev/null
+        printf '%s\n' "$base" >> "$DEPLOYED.tmp"
+        n=$((n + 1))
+    done
+    if [ -f "$DEPLOYED" ]; then
+        while IFS= read -r base; do
+            [ -n "$base" ] || continue
+            grep -qxF "$base" "$DEPLOYED.tmp" 2>/dev/null || rm -f "$FN_DEPLOY_DIR/$base" 2>/dev/null
+        done < "$DEPLOYED"
+    fi
+    mv -f "$DEPLOYED.tmp" "$DEPLOYED" 2>/dev/null
+    printf '%s' "$n"
+    return 0
+}
+
+list_fonts() {
+    local f base fam sty sz mt zh out="$FONTS_TSV.tmp"
+    : > "$out" 2>/dev/null
+    if [ -n "${PY:-}" ] && [ -n "${FONTCONV:-}" ]; then
+        # 族名与中文覆盖都由内置解析器直接读字体的 name/cmap 表得出，
+        # 不依赖 fontconfig 的缓存顺序，同族多字面也能各自列全
+        "$PY" "$FONTCONV" list "$FN_FONT_DIR" 2>/dev/null >> "$out"
+    else
+        for f in "$FN_FONT_DIR"/*; do
+            [ -f "$f" ] || continue
+            base="${f##*/}"
+            font_ext_ok "$base" || continue
+            fam=$(font_family "$f")
+            sty=$(font_style "$f")
+            sz=$(stat -c '%s' "$f" 2>/dev/null || echo 0)
+            mt=$(stat -c '%y' "$f" 2>/dev/null | cut -c1-16)
+            [ -n "$fam" ] || fam="?"
+            zh=0; is_zh "$f" && zh=1
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$base" "$fam" "$sz" "$mt" "$zh" "$sty" >> "$out"
+        done
+    fi
+    mv -f "$out" "$FONTS_TSV" 2>/dev/null
+    chmod 0644 "$FONTS_TSV" 2>/dev/null
+    if [ -f "$FONTS_TSV" ]; then grep -c . "$FONTS_TSV" 2>/dev/null; else printf '0'; fi
+}
+
+# --- 定位 documentserver（自检「Office文档」应用是否就位）------------------------------
+
+ds_dir() {
+    local c d
+    for c in "$APP_DIR/meta/documentserver" "$APP_DIR/documentserver" \
+             "/var/apps/$FN_APP_NAME/meta/documentserver" \
+             "/vol1/@appmeta/$FN_APP_NAME/documentserver"; do
+        [ -d "$c/sdkjs" ] && { printf '%s' "$c"; return 0; }
+    done
+    d=$(find "/vol1/@appmeta/$FN_APP_NAME" -maxdepth 2 -type d -name documentserver 2>/dev/null | head -1)
+    [ -n "${d:-}" ] && [ -d "$d/sdkjs" ] && { printf '%s' "$d"; return 0; }
+    return 1
+}
+
+# --- 中文覆盖 -----------------------------------------------------------------
+# 直接问 fontconfig：这个文件自己声明支持哪些语言（zh-cn / zh-tw / zh-hk / zh-sg）
+is_zh() {
+    local l
+    [ -n "${1:-}" ] || return 1
+    command -v fc-scan >/dev/null 2>&1 || return 1
+    # fc 的 %{lang} 是竖线分隔的语言列表（bg|fj|...|zh-cn|zh-sg|zu）
+    l=$(fc-scan --format '%{lang}' "$1" 2>/dev/null | tr '|' ',')
+    case ",${l:-}," in
+        *",zh-cn,"*|*",zh-tw,"*|*",zh-hk,"*|*",zh-sg,"*) return 0 ;;
+    esac
+    return 1
+}
+
+# --- 现有字体（系统 + 投送目录）与同族判定 -------------------------------------
+# sys.tsv 列：文件名 \t 族名 \t 来源(app=本应用投送 / custom=投送目录里非本应用 / sys=系统字体) \t 绝对路径
+list_sysfonts() {
+    local out="$SYS_TSV.tmp" f fam lang l sty base src zh
+    : > "$out" 2>/dev/null
+    if command -v fc-list >/dev/null 2>&1; then
+        fc-list --format '%{file}\t%{family}\t%{lang}\n' 2>/dev/null | LC_ALL=C sort -u | while IFS=$'\t' read -r f fam lang; do
+            [ -n "${f:-}" ] && [ -n "${fam:-}" ] || continue
+            base=${f##*/}
+            case "$f" in
+                "$FN_DEPLOY_DIR"/*)
+                    if [ -f "$DEPLOYED" ] && grep -qxF "$base" "$DEPLOYED" 2>/dev/null; then src=app; else src=custom; fi ;;
+                *) src=sys ;;
+            esac
+            # fc 的 %{lang} 是竖线分隔的语言列表，归一成逗号再判中
+            l=$(printf '%s' ",${lang:-}," | tr '|' ',')
+            zh=0
+            case "$l" in
+                *",zh-cn,"*|*",zh-tw,"*|*",zh-hk,"*|*",zh-sg,"*) zh=1 ;;
+            esac
+            sty=$(font_style "$f")
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$base" "$fam" "$src" "$f" "$zh" "$sty" >> "$out"
+        done
+    fi
+    mv -f "$out" "$SYS_TSV" 2>/dev/null
+    chmod 0644 "$SYS_TSV" 2>/dev/null
+    if [ -f "$SYS_TSV" ]; then grep -c . "$SYS_TSV" 2>/dev/null; else printf '0'; fi
+}
+
+# 同族判定：$1=族名（可能逗号分隔多个）、$2=本文件的字重样式、$3=本次文件名
+# 只有「族名命中 且 字重样式相同」才算重复；命中输出已存在的文件名，未命中输出空
+family_dup() {
+    local fam="$1" sty="$2" me="$3" src hit=""
+    [ -n "${fam:-}" ] || return 0
+    for src in "$FONTS_TSV" "$SYS_TSV"; do
+        [ -f "$src" ] || continue
+        hit=$(awk -F'\t' -v want="$fam" -v st="${sty:-}" -v me="$me" '
+            BEGIN {
+                n = split(want, a, ",")
+                for (i = 1; i <= n; i++) { gsub(/^[ \t]+|[ \t]+$/, "", a[i]); if (a[i] != "") W[tolower(a[i])] = 1 }
+                if (length(W) == 0) exit
+            }
+            {
+                if ($1 == me) next
+                if ($2 == "" || $2 == "?") next
+                fst = (NF >= 6 ? $6 : "")
+                gsub(/^[ \t]+|[ \t]+$/, "", fst)
+                if (tolower(fst) != tolower(st)) next
+                m = split($2, b, ",")
+                for (j = 1; j <= m; j++) {
+                    gsub(/^[ \t]+|[ \t]+$/, "", b[j])
+                    if (b[j] != "" && (tolower(b[j]) in W)) { print $1; exit }
+                }
+            }' "$src" 2>/dev/null | head -1)
+        [ -n "$hit" ] && { printf '%s' "$hit"; return 0; }
+    done
+    return 0
+}
+# 被跳过的上传：rejects.tsv 列：时间 \t 文件名 \t 原因（只留最近 50 条）
+record_reject() {
+    printf '%s\t%s\t%s\n' "$(tst)" "$1" "$2" >> "$REJ_TSV" 2>/dev/null
+    if [ -f "$REJ_TSV" ]; then
+        tail -n 50 "$REJ_TSV" > "$REJ_TSV.tmp" 2>/dev/null && mv -f "$REJ_TSV.tmp" "$REJ_TSV"
+    fi
+    chmod 0644 "$REJ_TSV" 2>/dev/null
+}
+
+# --- 入库与转换 ---------------------------------------------------------------
+# 集合字体（ttc/otc）按字面拆成独立 sfnt、网页字体（woff）还原成 sfnt 后才进真源，
+# 原件留在真源目录同级的 original/ 里；woff2 是 Brotli 封装，本应用不收。
+ACCEPTED=0
+MIGRATED=0
+ORIG_NAME=""
+
+orig_dir() { printf '%s/original' "$(dirname "$FN_FONT_DIR")"; }
+
+conv_mkdir() {
+    local d
+    d=$(mktemp -d "$STATE/conv.XXXXXX" 2>/dev/null) || d=""
+    if [ -z "$d" ]; then
+        d="$STATE/conv.$$.$RANDOM"
+        mkdir -p "$d" 2>/dev/null || d=""
+    fi
+    [ -n "$d" ] && [ -d "$d" ] || return 1
+    printf '%s' "$d"
+}
+
+# 收转换器的输出：OK 行按「同族+同字重」判重后落真源，ERR 行记进跳过记录
+accept_converted() {
+    local convdir="$1" res="$2" tag f1 f2 f3 f4 fb fam sty dup
+    while IFS=$'\t' read -r tag f1 f2 f3 f4; do
+        case "$tag" in
+            OK)
+                fb=$(safe_name "$f1")
+                fam="$f2"; sty="$f3"
+                dup=$(family_dup "$fam" "$sty" "$fb")
+                if [ -n "${dup:-}" ] && [ "${FN_ALLOW_DUP:-0}" != "1" ]; then
+                    err "同族已存在（现有字体里已有同名族：$dup），已跳过: $fb"
+                    record_reject "$fb" "同族已存在: $dup"
+                    rm -f "$convdir/$fb" 2>/dev/null
+                else
+                    if [ -n "${dup:-}" ]; then
+                        say "同族已存在但允许覆盖（FN_ALLOW_DUP=1）: $dup"
+                        record_reject "$fb" "同族覆盖: $dup"
+                    fi
+                    mkdir -p "$FN_FONT_DIR" 2>/dev/null
+                    if mv -f "$convdir/$fb" "$FN_FONT_DIR/$fb" 2>/dev/null; then
+                        chmod 0644 "$FN_FONT_DIR/$fb" 2>/dev/null
+                        say "已收字体: $fb（$fam）"
+                        ACCEPTED=$((ACCEPTED + 1))
+                    else
+                        err "落盘失败，已跳过: $fb"
+                        record_reject "$fb" "落盘失败"
+                    fi
+                fi ;;
+            ERR)
+                err "字体拒收（${ORIG_NAME:-$f1}）：$f1"
+                record_reject "${ORIG_NAME:-$f1}" "$f1" ;;
+            NOTE)
+                say "[i] $f1" ;;
+        esac
+    done <<< "$res"
+}
+
+# 收一个上传：原件归档 → 转换/自检 → 进真源
+fontadd_one() {
+    local src="$1" origname="$2" base convdir res
+    [ -f "$src" ] || { err "上传的临时文件已丢失，跳过: $origname"; return 0; }
+    base=$(safe_name "$origname")
+    if ! font_ext_ok "$base"; then
+        err "格式不支持，已拒收: $base"
+        record_reject "$base" "格式不支持"
+        return 0
+    fi
+    if [ -z "${PY:-}" ] || [ -z "${FONTCONV:-}" ]; then
+        # 没有内置转换器时只接受系统已经认得的原生 sfnt
+        if font_ok "$src" && deploy_ext_ok "$base"; then
+            mkdir -p "$FN_FONT_DIR" 2>/dev/null
+            if mv -f "$src" "$FN_FONT_DIR/$base" 2>/dev/null; then
+                chmod 0644 "$FN_FONT_DIR/$base" 2>/dev/null
+                say "已收字体: $base"
+                ACCEPTED=$((ACCEPTED + 1))
+            else
+                err "落盘失败，已跳过: $base"
+                record_reject "$base" "落盘失败"
+            fi
+        else
+            err "内置字体工具缺失，只能收原生 ttf/otf: $base"
+            record_reject "$base" "内置字体工具缺失"
+        fi
+        return 0
+    fi
+    mkdir -p "$(orig_dir)" 2>/dev/null
+    cp -f "$src" "$(orig_dir)/$base" 2>/dev/null
+    convdir=$(conv_mkdir) || { err "临时目录不可写，已拒收: $base"; record_reject "$base" "临时目录不可写"; return 0; }
+    res=$("$PY" "$FONTCONV" conv "$src" "$convdir" "$base" 2>/dev/null)
+    [ -n "$res" ] || res=$(printf 'ERR\t内置字体工具无法处理该文件')
+    ORIG_NAME="$base"
+    accept_converted "$convdir" "$res"
+    rm -rf "$convdir" 2>/dev/null
+    return 0
+}
+
+# 真源里遗留的集合/网页字体（0.2.5 及以前允许投送）就地转换，原件归档
+migrate_fonts() {
+    local f base convdir res
+    if [ -z "${PY:-}" ] || [ -z "${FONTCONV:-}" ]; then
+        say "[i] 没有内置字体工具，跳过遗留字体转换"
+        return 0
+    fi
+    for f in "$FN_FONT_DIR"/*; do
+        [ -f "$f" ] || continue
+        base="${f##*/}"
+        deploy_ext_ok "$base" && continue
+        # 只动真正的集合/网页字体，别的东西一律不碰
+        case "$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')" in
+            74746366|774f4646|774f4632) ;;
+            *) continue ;;
+        esac
+        say "转换遗留字体: $base"
+        mkdir -p "$(orig_dir)" 2>/dev/null
+        cp -f "$f" "$(orig_dir)/$base" 2>/dev/null
+        convdir=$(conv_mkdir) || { err "临时目录不可写，跳过: $base"; continue; }
+        res=$("$PY" "$FONTCONV" conv "$f" "$convdir" "$base" 2>/dev/null)
+        [ -n "$res" ] || res=$(printf 'ERR\t内置字体工具无法处理该文件')
+        ORIG_NAME="$base"
+        accept_converted "$convdir" "$res"
+        if printf '%s' "$res" | grep -q '^OK'; then
+            rm -f "$f" 2>/dev/null
+            MIGRATED=$((MIGRATED + 1))
+        else
+            say "  转换不出可用字面，保留原文件: $base"
+        fi
+        rm -rf "$convdir" 2>/dev/null
+    done
+    return 0
+}
+
+# --- 派生计数（给页面用）------------------------------------------------------
+# 已入真源但还没进过重建的字体数：字体修改时间不早于上次重建时间
+pending_fonts() {
+    local rb base fam sz mt zh sty n=0
+    rb=$(cut -f2 "$REB_TSV" 2>/dev/null | cut -c1-16)
+    [ -f "$FONTS_TSV" ] || { printf 0; return 0; }
+    while IFS=$'\t' read -r base fam sz mt zh sty; do
+        [ -n "${base:-}" ] || continue
+        if [ -z "${rb:-}" ] || [[ "${mt:-}" > "${rb}" ]] || [ "${mt:-}" = "${rb}" ]; then
+            n=$((n + 1))
+        fi
+    done < "$FONTS_TSV"
+    printf '%s' "$n"
+}
+
+# 队列里还没被处理的请求数（>0 说明特权动作单元没跑起来）
+queued_reqs() {
+    local f n=0
+    for f in "$Q"/*.req; do
+        [ -f "$f" ] && n=$((n + 1))
+    done
+    printf '%s' "$n"
+}
+
+# --- 重建索引 -----------------------------------------------------------------
+reb_state() {
+    printf '%s\t%s\t%s\n' "${1:-idle}" "$(tst)" "${2:-}" > "$REB_TSV"
+    chmod 0644 "$REB_TSV" 2>/dev/null
+}
+
+do_rebuild() {
+    local act svcs rc=0 t0 n
+    t0=$(date +%s)
+    ensure_dirs
+    reb_state running "开始投递字体"
+    { printf '\n==== %s rebuild start ====\n' "$(tst)"; } >> "$REB_LOG" 2>/dev/null
+    chmod 0644 "$REB_LOG" 2>/dev/null
+
+    MIGRATED=0
+    migrate_fonts
+    [ "${MIGRATED:-0}" = "0" ] || say "已转换遗留字体 $MIGRATED 个文件"
+
+    n=$(sync_all)
+    say "投递字体 $n 个"
+
+    if command -v fc-cache >/dev/null 2>&1; then
+        fc-cache -f "$FN_DEPLOY_DIR" >> "$REB_LOG" 2>&1 || true
+    else
+        say "[!] 宿主机没有 fc-cache，跳过缓存刷新"
+    fi
+
+    APP_DIR=$(find_appdir) || {
+        reb_state fail "找不到官方「Office文档」应用目录（$APP_DIR）"
+        err "找不到应用目录"
+        return 1
+    }
+    CMD_DIR="$APP_DIR/cmd"
+    act=$(detect_action) || act="gen_all_fonts"
+    if [ ! -f "$CMD_DIR/main" ]; then
+        reb_state fail "应用缺少 cmd/main，无法重建索引"
+        return 1
+    fi
+
+    reb_state running "调用 $act"
+    say "执行: bash main $act"
+    if ( cd "$CMD_DIR" && bash main "$act" ) >> "$REB_LOG" 2>&1; then
+        say "字体索引已重建"
+    else
+        rc=1
+        say "[x] bash main $act 返回非 0"
+    fi
+
+    svcs=$(live_services)
+    if [ -n "$svcs" ]; then
+        reb_state running "重启 $svcs"
+        say "重启服务: $svcs"
+        systemctl restart $svcs >> "$REB_LOG" 2>&1 || rc=1
+    else
+        say "[!] 没找到 trim-docs-* 服务，跳过重启"
+    fi
+
+    list_fonts >/dev/null
+    if [ "$rc" = "0" ]; then
+        app_version > "$APPVER" 2>/dev/null
+        reb_state ok "完成，用时 $(( $(date +%s) - t0 ))s"
+    else
+        reb_state fail "有步骤失败，见日志"
+    fi
+    printf '==== %s rebuild end rc=%s ====\n' "$(tst)" "$rc" >> "$REB_LOG" 2>/dev/null
+    return "$rc"
+}
+
+# --- 探测 ---------------------------------------------------------------------
+do_probe() {
+    local appdir ver act svcs mem_kb fc=0 dep=0
+    appdir=$(find_appdir) && APP_DIR="$appdir" && CMD_DIR="$APP_DIR/cmd"
+    ver=$(app_version)
+    act=$(detect_action 2>/dev/null) || act=""
+    svcs=$(live_services)
+    command -v fc-scan >/dev/null 2>&1 && fc=1
+    [ -d "$FN_DEPLOY_DIR" ] && dep=1
+    mem_kb=$(awk '/MemAvailable/{print $2}' /proc/meminfo 2>/dev/null)
+    [ -n "${mem_kb:-}" ] || mem_kb=0
+
+    : > "$UI_TSV.tmp"
+    kv ts "$(tst)"
+    kv appname "$FN_APP_NAME"
+    kv appdir "$( [ -d "$APP_DIR" ] && printf '%s' "$APP_DIR" )"
+    kv appver "$ver"
+    kv action "$act"
+    kv services "$svcs"
+    kv fontdir "$FN_FONT_DIR"
+    kv deploydir "$FN_DEPLOY_DIR"
+    kv deploy_exists "$dep"
+    kv fcscan "$fc"
+    kv memmb "$((mem_kb / 1024))"
+    kv arch "$(uname -m)"
+    if [ -n "$ver" ] && [ -f "$APPVER" ] && [ "$ver" != "$(tr -d '\n' < "$APPVER")" ]; then
+        kv appver_changed 1
+    else
+        kv appver_changed 0
+    fi
+    kv pending_fonts "$(pending_fonts)"
+    kv queued "$(queued_reqs)"
+    if [ -d "$APP_DIR" ] && [ -f "$CMD_DIR/main" ] && [ -n "$act" ] && [ -n "${svcs// /}" ]; then
+        kv probe 1
+    else
+        kv probe 0
+    fi
+    mv -f "$UI_TSV.tmp" "$UI_TSV" 2>/dev/null
+    chmod 0644 "$UI_TSV" 2>/dev/null
+    list_fonts >/dev/null
+    list_sysfonts >/dev/null
+    [ -f "$REB_TSV" ] || reb_state idle "尚未重建过"
+    return 0
+}
+
+# --- 动作队列 -----------------------------------------------------------------
+action_drain() {
+    local f verb a1 a2 base x newfont=0
+    [ -d "$Q" ] || return 0
+    ensure_dirs
+    for f in "$Q"/*.req; do
+        [ -f "$f" ] || continue
+        verb=$(sed -n '1p' "$f" | tr -d '\r')
+        a1=$(sed -n '2p' "$f" | tr -d '\r')
+        a2=$(sed -n '3p' "$f" | tr -d '\r')
+        case "$verb" in
+            fontadd)
+                case "$a1" in
+                    ''|*/*|*..*) err "字体上传：文件名不合法" ;;
+                    *)
+                        fontadd_one "$Q/$a1" "${a2:-$a1}"
+                        [ "${ACCEPTED:-0}" -gt 0 ] && newfont=1
+                        rm -f "$Q/$a1"
+                        ;;
+                esac ;;
+            clearrejects)
+                : > "$REJ_TSV" 2>/dev/null
+                chmod 0644 "$REJ_TSV" 2>/dev/null
+                say "已清空跳过记录" ;;
+            fontdel)
+                base=$(safe_name "$a1")
+                if font_ext_ok "$base"; then
+                    rm -f "$FN_FONT_DIR/$base" 2>/dev/null
+                    rm -f "$FN_DEPLOY_DIR/$base" 2>/dev/null
+                    say "已删除字体: $base"
+                else
+                    err "删除：拒绝的文件名 $base"
+                fi ;;
+            rebuild) do_rebuild ;;
+            resync) sync_all >/dev/null ;;
+            probe) : ;;
+            clearall)
+                for x in "$FN_FONT_DIR"/*; do
+                    [ -f "$x" ] || continue
+                    rm -f "$x"
+                    rm -f "$FN_DEPLOY_DIR/${x##*/}"
+                done
+                : > "$REJ_TSV" 2>/dev/null ;;
+            *) : ;;
+        esac
+        mv -f "$f" "$DONE/$(basename "$f").$(date +%s)" 2>/dev/null
+    done
+    # 有字体入真源就立刻投送一次（只复制到字体目录 + 刷 fc-cache，不重启任何服务）：
+    # 否则字体停在真源目录，要等下一次重建才被发现，用户会以为上传失败。
+    if [ "$newfont" = "1" ]; then
+        n=$(sync_all)
+        if command -v fc-cache >/dev/null 2>&1; then
+            fc-cache -f "$FN_DEPLOY_DIR" >> "$REB_LOG" 2>&1 || true
+        fi
+        say "已投送 $n 个字体到 $FN_DEPLOY_DIR（点「重建索引」后才会进入「Office文档」的字体菜单）"
+    fi
+
+    # 队列与历史回执不无限增长：done 只留最近 200 条，遗留超过 1 小时的半截上传清掉
+    ls -1t "$DONE" 2>/dev/null | tail -n +201 | while IFS= read -r x; do rm -f "$DONE/$x" 2>/dev/null; done
+    find "$Q" -maxdepth 1 -type f -name '*.font' -mmin +60 -delete 2>/dev/null || true
+    find "$STATE" -maxdepth 1 -type d -name 'conv.*' -mmin +60 2>/dev/null | while IFS= read -r x; do
+        rm -rf "$x" 2>/dev/null
+    done
+    do_probe
+    return 0
+}
+
+# --- 安装 ---------------------------------------------------------------------
+do_install() {
+    local mem_kb=0
+    ensure_dirs
+    say "== fnfonts install =="
+    # 注意判据是「值是否为空」，不是「这一行在不在」：模板里本来就有 FN_FONT_DIR=（空值）
+    cur=$(sed -n 's/^FN_FONT_DIR=//p' "$CONF" 2>/dev/null | head -1 | tr -d '"' | tr -d '\r')
+    if [ -z "${cur:-}" ]; then
+        if [ -d /vol1 ]; then FN_FONT_DIR=/vol1/fnfonts/fonts; else FN_FONT_DIR="$STATE/fonts"; fi
+        mkdir -p "$FN_FONT_DIR" 2>/dev/null
+        if grep -q '^FN_FONT_DIR=' "$CONF" 2>/dev/null; then
+            awk -v v="$FN_FONT_DIR" 'BEGIN{FS=OFS="="} /^FN_FONT_DIR=/{print "FN_FONT_DIR=" v; next} {print}' "$CONF" > "$CONF.tmp" && mv -f "$CONF.tmp" "$CONF"
+        else
+            printf '\nFN_FONT_DIR=%s\n' "$FN_FONT_DIR" >> "$CONF"
+        fi
+        say "字体真源已确定: $FN_FONT_DIR"
+    fi
+    [ -d "$FN_FONT_DIR" ] || mkdir -p "$FN_FONT_DIR" 2>/dev/null
+    mem_kb=$(awk '/MemAvailable/{print $2}' /proc/meminfo 2>/dev/null)
+    [ -n "${mem_kb:-}" ] || mem_kb=0
+    say "内存可用: $((mem_kb / 1024)) MB  架构: $(uname -m)"
+    say "字体真源: $FN_FONT_DIR"
+    say "投送目录: $FN_DEPLOY_DIR"
+    if [ -n "$(ds_dir)" ]; then
+        say "前置检测: 已安装「Office文档」应用 $FN_APP_NAME"
+    else
+        say "[i] 前置检测: 未发现「Office文档」应用（$FN_APP_NAME）。字体仍可先入库，重建需先安装「Office文档」，装好后点「重新探测」即可。"
+    fi
+    do_probe
+    if grep -q "$(printf '^probe\t1')" "$UI_TSV" 2>/dev/null; then
+        say "探测: OK（官方「Office文档」应用就绪）"
+        sync_all >/dev/null
+    else
+        say "探测: 未通过——打开应用页面会显示缺什么，可手动覆盖配置"
+    fi
+    list_fonts >/dev/null
+    say "== done =="
+    return 0
+}
+
+do_uninstall() {
+    local base
+    say "== fnfonts uninstall =="
+    if [ -f "$DEPLOYED" ]; then
+        while IFS= read -r base; do
+            [ -n "$base" ] || continue
+            rm -f "$FN_DEPLOY_DIR/$base" 2>/dev/null
+        done < "$DEPLOYED"
+    fi
+    say "已清理投送字体；字体真源保留在 $FN_FONT_DIR（不再需要请手动删除）"
+    return 0
+}
+
+# --- 入口 ---------------------------------------------------------------------
+# 任何入口都先补建状态目录：应用重装/卸载会带走 /var/lib/fnfonts，
+# 旧版只有少数动作会 mkdir，导致 probe/rebuild 写状态全失败、页面显示成假状态。
+ensure_dirs
+case "${1:-}" in
+    __install) shift; do_install; exit $? ;;
+    uninstall) shift; do_uninstall; exit $? ;;
+    probe) do_probe; exit 0 ;;
+    rebuild) do_rebuild; exit $? ;;
+    resync) sync_all; do_probe; exit 0 ;;
+    list) list_fonts >/dev/null; list_sysfonts >/dev/null; cat "$FONTS_TSV" 2>/dev/null; exit 0 ;;
+    "action-drain") action_drain; exit 0 ;;
+    *)
+        say "用法: fnfonts {__install|uninstall|probe|rebuild|resync|list|action-drain}"
+        [ -f "$UI_TSV" ] && { say "--- 探测快照 ---"; cat "$UI_TSV"; }
+        [ -f "$REB_TSV" ] && { say "--- 重建状态 ---"; cat "$REB_TSV"; }
+        exit 1 ;;
+esac

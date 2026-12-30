@@ -1,0 +1,50 @@
+#!/bin/bash
+# fnfonts · 升级完成：刷新程序与单元；配置与字体目录保持不动
+set -u
+
+VAR="${TRIM_PKGVAR:-/var/apps/fnfonts/var}"
+ETC="${TRIM_PKGETC:-/var/apps/fnfonts/etc}"
+DEST="${TRIM_APPDEST:-/var/apps/fnfonts/target}"
+LOG="$VAR/upgrade.log"
+
+mkdir -p "$VAR" "$ETC" 2>/dev/null
+
+setkey() {
+    local k="$1" v="$2" line
+    line="$k=$v"
+    if grep -q "^$k=" "$ETC/fnfonts.conf" 2>/dev/null; then
+        awk -v k="$k" -v l="$line" 'BEGIN{FS=OFS="="} $1==k{print l; next} {print}' "$ETC/fnfonts.conf" > "$ETC/fnfonts.conf.tmp" && mv -f "$ETC/fnfonts.conf.tmp" "$ETC/fnfonts.conf"
+    else
+        printf '%s\n' "$line" >> "$ETC/fnfonts.conf"
+    fi
+}
+
+{
+    echo "== upgrade_callback $(date '+%F %T') old=${TRIM_OLD_APPVER:-?} new=${TRIM_APPVER:-?}"
+
+    if [ -z "${TRIM_APPDEST:-}" ] || [ ! -d "$DEST/bin" ]; then
+        echo "[x] TRIM_APPDEST 无效，跳过落位"
+        exit 1
+    fi
+
+    chmod +x "$DEST/bin/fnfonts" 2>/dev/null
+    chmod +x "$DEST/bin/fnfontd.py" 2>/dev/null
+    ln -sfn "$DEST" /usr/local/fnfonts && echo "link: refreshed"
+
+    [ -f "$ETC/fnfonts.conf" ] || cp -f "$DEST/etc/fnfonts.conf" "$ETC/fnfonts.conf" 2>/dev/null
+    setkey FN_UI_DIR "$DEST/ui"
+    setkey FN_STATE "$VAR"
+
+    for u in fnfonts-action.path fnfonts-action.service; do
+        if [ -f "$DEST/systemd/$u" ]; then
+            sed -e "s#__VAR__#$VAR#g" -e "s#__ETC__#$ETC#g" "$DEST/systemd/$u" > "/etc/systemd/system/$u" 2>/dev/null && echo "unit: $u refreshed"
+        fi
+    done
+    systemctl daemon-reload 2>/dev/null
+    systemctl enable --now fnfonts-action.path >/dev/null 2>&1
+
+    FN_CONF="$ETC/fnfonts.conf" FN_STATE="$VAR" "$DEST/bin/fnfonts" __install
+    echo "== __install rc=$?"
+} 2>&1 | tee -a "$LOG"
+
+exit 0

@@ -1,0 +1,10 @@
+[Unit]
+Description=fnfonts 动作队列触发
+StartLimitIntervalSec=0
+
+[Path]
+PathExistsGlob=__VAR__/action/q/*.req
+Unit=fnfonts-action.service
+
+[Install]
+WantedBy=multi-user.target

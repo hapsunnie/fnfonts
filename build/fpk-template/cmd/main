@@ -1,0 +1,63 @@
+#!/bin/bash
+# fnfonts · 运行控制（官方契约：start 真启动 / stop 真停止 / status 运行返 0、未运行返 3）
+set -u
+
+DEST="${TRIM_APPDEST:-/var/apps/fnfonts/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/fnfonts/var}"
+ETC="${TRIM_PKGETC:-/var/apps/fnfonts/etc}"
+RUNUSER="${TRIM_USERNAME:-}"
+PORT="${TRIM_SERVICE_PORT:-8791}"
+[ -n "${PORT:-}" ] || PORT=8791
+SOCK="$DEST/app.sock"
+LOG="$VAR/fnfontd.log"
+PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
+
+# 字体真源与投送目录：页面预览字体时要按这两个目录白名单下发文件
+FN_FONT_DIR=""
+FN_DEPLOY_DIR=""
+[ -r "$ETC/fnfonts.conf" ] && . "$ETC/fnfonts.conf" 2>/dev/null
+[ -n "${FN_FONT_DIR:-}" ] || FN_FONT_DIR="$VAR/fonts"
+[ -n "${FN_DEPLOY_DIR:-}" ] || FN_DEPLOY_DIR=/usr/share/fonts/truetype/custom
+
+mkdir -p "$VAR" 2>/dev/null
+say() { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+uerr() { [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "$*" > "$TRIM_TEMP_LOGFILE" 2>/dev/null; }
+running() { pgrep -f 'fnfontd[.]py' >/dev/null 2>&1; }
+
+case "${1:-}" in
+start)
+    if running; then say "start: already running"; exit 0; fi
+    if [ -z "$PY" ]; then uerr "缺少 Python 解释器，无法启动页面服务"; exit 1; fi
+    if [ ! -f "$DEST/bin/fnfontd.py" ]; then uerr "缺少 $DEST/bin/fnfontd.py"; exit 1; fi
+    if [ -n "$RUNUSER" ] && [ "$RUNUSER" != "root" ] && runuser -u "$RUNUSER" -- test -w "$DEST" 2>/dev/null; then
+        runuser -u "$RUNUSER" -- nohup "$PY" "$DEST/bin/fnfontd.py" \
+            --sock "$SOCK" --tcp "127.0.0.1:$PORT" --ui "$DEST/ui" \
+            --state "$VAR" --q "$VAR/action/q" --log "$LOG" \
+            --fonts "$FN_FONT_DIR" --deploy "$FN_DEPLOY_DIR" >>"$LOG" 2>&1 &
+        say "start: user=$RUNUSER sock=$SOCK tcp=$PORT py=$PY"
+    else
+        nohup "$PY" "$DEST/bin/fnfontd.py" \
+            --sock "$SOCK" --tcp "127.0.0.1:$PORT" --ui "$DEST/ui" \
+            --state "$VAR" --q "$VAR/action/q" --log "$LOG" \
+            --fonts "$FN_FONT_DIR" --deploy "$FN_DEPLOY_DIR" >>"$LOG" 2>&1 &
+        say "start: user=$(id -un) sock=$SOCK tcp=$PORT py=$PY (降权不可用，退回当前用户)"
+    fi
+    sleep 1
+    if running; then exit 0; fi
+    uerr "页面服务未能启动，详见 $LOG"
+    exit 1 ;;
+stop)
+    pkill -f 'fnfontd[.]py' 2>/dev/null
+    rm -f "$SOCK" 2>/dev/null
+    say "stop"
+    exit 0 ;;
+status)
+    if running; then exit 0; fi
+    exit 3 ;;
+restart)
+    pkill -f 'fnfontd[.]py' 2>/dev/null; sleep 1; rm -f "$SOCK" 2>/dev/null
+    exec "$0" start ;;
+*)
+    uerr "未知的生命周期命令: ${1:-}"
+    exit 1 ;;
+esac

@@ -1,0 +1,12 @@
+[Unit]
+Description=fnfonts 特权动作执行（投送字体、调用文档应用重建、重启文档服务）
+# 一次拖多个字体时每个文件都会触发一次本单元，systemd 默认 10 秒 5 次的限速会把
+# 服务和 .path 一起打成 failed、此后彻底不再监听，所以这里取消限速。
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment=FN_CONF=__ETC__/fnfonts.conf
+Environment=FN_STATE=__VAR__
+ExecStart=/usr/local/fnfonts/bin/fnfonts action-drain
+TimeoutStartSec=1800

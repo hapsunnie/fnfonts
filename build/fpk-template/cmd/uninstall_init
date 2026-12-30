@@ -1,0 +1,6 @@
+#!/bin/bash
+# fnfonts · 卸载前：停动作队列，避免卸载过程中被拉起
+
+systemctl disable --now fnfonts-action.path 2>/dev/null
+systemctl stop fnfonts-action.service 2>/dev/null
+exit 0

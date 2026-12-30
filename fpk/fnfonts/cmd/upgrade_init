@@ -1,0 +1,5 @@
+#!/bin/bash
+# fnfonts · 升级前：停动作队列
+systemctl stop fnfonts-action.path 2>/dev/null
+systemctl stop fnfonts-action.service 2>/dev/null
+exit 0

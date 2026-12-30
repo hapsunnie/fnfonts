@@ -1,0 +1,17 @@
+appname       = fnfonts
+version       = 0.2.11
+display_name  = 文档字体
+desc          = 给飞牛自带「Office文档」应用（ONLYOFFICE）加字体的图形化管理入口。<br>把字体文件拖进页面即完成投送：先校验字体是否完好、读出英文族名（OnlyOffice 的字体选择器只认英文族名），再复制到「Office文档」读取自定义字体的目录。<br>改完字体点一次重建索引，应用会调用「Office文档」自带的字体索引命令并重启相关服务，无需记 PATH、命令与动作名。<br>字体真源放在存储空间里，系统盘、应用升级都不会把字体弄丢；Office文档应用升级后页面会主动提示「索引可能被重置，点此重建」。
+platform      = all
+source        = thirdparty
+maintainer    = hapsunnie
+maintainer_url = https://github.com/hapsunnie
+distributor   = hapsunnie
+ctl_stop         = true
+install_type  = root
+disable_authorization_path = true
+desktop_uidir = ui
+desktop_applaunchname = fnfonts.main
+service_port     = 8791
+checkport        = true
+changelog        = 字体表新增「字重」列（常规 / 粗体 / 细体），同族名的多个字重一眼可分，不会被误当成重复项；窄屏下自动收起文件名等次要列，不再挤成竖排；支持 ttc / otc 集合字体与 woff 网页字体：上传后自动拆成单款字体再投送，woff2 明确拒收并说明原因；投送目录只接受原生 ttf / otf，集合字体不再进入「Office文档」的字体索引，字体菜单与正文显示始终一致；已装字体的「中文」标记改为直接读字体编码表与 fontconfig 语言集合判定，不再漏判中文字体；「最近被跳过」可一键清空记录；页面状态记录不再因安装升级后的文件权限变化而显示成空；帮助说明补充：在飞牛 App 里打开文档仍是旧字体时，清除 App 缓存后重开即可，或改用手机浏览器登录 fnOS 打开文档。

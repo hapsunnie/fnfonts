@@ -1,0 +1,36 @@
+#!/bin/bash
+# fnfonts · 安装前预检：只提示不阻断，唯一的硬条件是 systemd 与 fnOS 应用目录结构
+
+echo "fnfonts preflight: arch=$(uname -m) kernel=$(uname -r)"
+
+if ! command -v systemctl >/dev/null 2>&1; then
+    echo "[x] 未检测到 systemd，无法继续"
+    exit 1
+fi
+
+APP=""
+for c in /var/apps/trim.docs /var/apps/trim.office /var/apps/onlyoffice; do
+    [ -d "$c/cmd" ] && APP="$c" && break
+done
+if [ -n "$APP" ]; then
+    echo "[ok] 找到文档应用: $APP"
+else
+    echo "[!] 未找到 /var/apps/trim.docs：本应用依赖飞牛官方「文档」应用，请先在应用中心安装它"
+fi
+
+if command -v fc-scan >/dev/null 2>&1; then
+    echo "[ok] fc-scan 可用（上传时会校验字体并读取英文族名）"
+else
+    echo "[!] 缺少 fc-scan：仍可上传，但无法预校验字体，坏字体只能在重建时才暴露"
+fi
+
+if [ -d /vol1 ]; then
+    echo "[ok] /vol1 存在，字体将存放在存储空间（不占系统盘）"
+else
+    echo "[!] 未发现 /vol1，字体将落在 应用数据目录"
+fi
+
+avail=$(df -Pk / 2>/dev/null | awk 'NR==2{print int($4/1024)}')
+[ -n "${avail:-}" ] && echo "[i] 系统盘可用 ${avail} MB"
+
+exit 0
