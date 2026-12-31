@@ -270,6 +270,7 @@
           + '</tr>';
       }).join('');
     }
+    restorePreviews(tb);
 
     renderSys();
     renderRejects(st);
@@ -362,6 +363,7 @@
       html += '<tr><td colspan="6" class="empty">还有 ' + (rows.length - shown.length) + ' 条，输入关键词继续筛选</td></tr>';
     }
     tb.innerHTML = html;
+    restorePreviews(tb);
   }
 
   // 字重显示名：Regular/Bold/Light 直接看英文容易混，统一给中文名
@@ -407,53 +409,94 @@
     }
   }
 
-  // --- 字体预览（点开才加载字体文件） ---
+  // --- 字体预览（点开才加载字体文件；展开状态由用户手动收起，不自动收） ---
   var prevSeq = 0;
+  var openPrev = {};  // path -> true：当前展开的预览，跨轮询保留
+  var prevFam  = {};  // path -> 已创建的 @font-face 族名，重绘时复用，不重复下载
   function sampleText(){
     var el = $('sampleText');
     var t = el && el.value ? el.value : '中文示例 AaBbCc 0123';
     return t;
   }
-  function togglePreview(btn){
-    var tr = btn.closest('tr');
-    if(!tr) return;
-    var next = tr.nextElementSibling;
-    if(tr.getAttribute('data-open') === '1'){
-      if(next && next.classList && next.classList.contains('prevrow')) next.parentNode.removeChild(next);
-      tr.setAttribute('data-open','0');
-      btn.textContent = '预览';
-      return;
-    }
-    var path = btn.getAttribute('data-prev') || '';
-    if(!path){ btn.textContent = '无路径'; return; }
+  function buildPrevRow(tr, path){
     var ext = (path.split('.').pop() || '').toLowerCase();
     var cols = tr.children.length;
+    var prow = document.createElement('tr');
+    prow.className = 'prevrow';
     if(ext === 'ttc' || ext === 'otc'){
-      var prow0 = document.createElement('tr');
-      prow0.className = 'prevrow';
-      prow0.innerHTML = '<td colspan="' + cols + '"><div class="tip" style="margin:0">'
+      prow.innerHTML = '<td colspan="' + cols + '"><div class="tip" style="margin:0">'
         + '这是字体集合文件（.' + ext + '），浏览器不能从集合里取单款字体，所以无法内嵌预览。'
         + '点一次「重建索引」，本应用会把它拆成单款字体再投送，拆完就能预览。'
         + '</div></td>';
-      tr.parentNode.insertBefore(prow0, tr.nextSibling);
-      tr.setAttribute('data-open','1');
-      btn.textContent = '收起';
-      return;
+      return prow;
     }
-    var fam = 'fnprev' + (++prevSeq);
-    var st = document.createElement('style');
-    st.textContent = '@font-face{font-family:"' + fam + '";src:url("' + BASE + 'api/font?p=' + encodeURIComponent(path) + '");}';
-    st.setAttribute('data-for', fam);
-    document.head.appendChild(st);
-    var prow = document.createElement('tr');
-    prow.className = 'prevrow';
+    var fam = prevFam[path];
+    if(!fam){
+      fam = 'fnprev' + (++prevSeq);
+      prevFam[path] = fam;
+      var stf = document.createElement('style');
+      stf.textContent = '@font-face{font-family:"' + fam + '";src:url("' + BASE + 'api/font?p=' + encodeURIComponent(path) + '");}';
+      stf.setAttribute('data-for', fam);
+      document.head.appendChild(stf);
+    }
     prow.innerHTML = '<td colspan="' + cols + '"><div class="prevtext" style="font-family:\'' + fam + '\',serif">'
       + esc(sampleText()) + '</div></td>';
-    tr.parentNode.insertBefore(prow, tr.nextSibling);
-    tr.setAttribute('data-open','1');
-    btn.textContent = '收起';
+    return prow;
   }
-
+  function syncPrevBtn(tr, btn, open){
+    tr.setAttribute('data-open', open ? '1' : '0');
+    btn.textContent = open ? '收起' : '预览';
+  }
+  function togglePreview(btn){
+    var tr = btn.closest('tr');
+    if(!tr) return;
+    var path = btn.getAttribute('data-prev') || '';
+    if(!path){ btn.textContent = '无路径'; return; }
+    var next = tr.nextElementSibling;
+    if(tr.getAttribute('data-open') === '1'){
+      if(next && next.classList && next.classList.contains('prevrow')) next.parentNode.removeChild(next);
+      syncPrevBtn(tr, btn, false);
+      delete openPrev[path];
+      return;
+    }
+    tr.parentNode.insertBefore(buildPrevRow(tr, path), tr.nextSibling);
+    syncPrevBtn(tr, btn, true);
+    openPrev[path] = true;
+  }
+  function dropFam(path){
+    var f = prevFam[path];
+    if(!f) return;
+    delete prevFam[path];
+    var st = document.querySelector('style[data-for="' + f + '"]');
+    if(st && st.parentNode) st.parentNode.removeChild(st);
+  }
+  function restorePreviews(tb){
+    if(!tb) return;
+    var btns = tb.querySelectorAll('button[data-prev]');
+    for(var i = 0; i < btns.length; i++){
+      var b = btns[i];
+      var p = b.getAttribute('data-prev') || '';
+      if(!p || !openPrev[p]) continue;
+      var tr = b.closest('tr');
+      if(!tr) continue;
+      var nx = tr.nextElementSibling;
+      if(!(nx && nx.classList && nx.classList.contains('prevrow'))){
+        tr.parentNode.insertBefore(buildPrevRow(tr, p), tr.nextSibling);
+      }
+      syncPrevBtn(tr, b, true);
+    }
+    // 收尾只针对「字体真的已经不在清单里」的路径：已装字体表与系统字体表是两张表，
+    // 本表里没有这个路径不代表字体被删了，不能按本表把展开状态和 @font-face 一起清掉
+    if(!state || !state.fonts || !state.system_fonts) return;
+    var known = {}, a, c;
+    for(a = 0; a < state.fonts.length; a++){ if(state.fonts[a] && state.fonts[a].path) known[state.fonts[a].path] = 1; }
+    for(c = 0; c < state.system_fonts.length; c++){ if(state.system_fonts[c] && state.system_fonts[c].path) known[state.system_fonts[c].path] = 1; }
+    for(var k in openPrev){
+      if(known[k]) continue;
+      delete openPrev[k];
+      dropFam(k);
+    }
+  }
   // --- 上传 ---
   function uploadOne(file, li){
     return fetch(BASE + 'api/upload', {
@@ -508,6 +551,8 @@
     } catch(e){}
     $('sampleText').addEventListener('input', function(){
       try { localStorage.setItem('fnfonts.sample', this.value); } catch(e){}
+      var open = document.querySelectorAll('.prevrow .prevtext');
+      for(var i = 0; i < open.length; i++){ open[i].textContent = this.value; }
     });
   }
   document.addEventListener('click', function(e){

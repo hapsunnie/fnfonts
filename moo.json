@@ -5,23 +5,23 @@
     "author": "hapsunnie",
     "homepage": "https://github.com/hapsunnie/fnfonts",
     "description": "给飞牛自带「Office文档」应用加字体的图形化管理入口。",
-    "updated_at": "2026-12-30T14:51:03+08:00"
+    "updated_at": "2026-12-31T13:10:18+08:00"
   },
   "apps": {
     "fnfonts": {
       "display_name": "文档字体",
-      "version": "0.2.11",
+      "version": "0.2.13",
       "app_type": "fpk",
       "platform": ["all"],
       "install_type": "root",
       "service_port": 8791,
       "categories": ["实用效率"],
       "desc": "给飞牛自带「Office文档」应用（ONLYOFFICE）加字体的图形化管理入口。把字体文件拖进页面即完成校验与投送：先检查字体是否完好、读出英文族名（OnlyOffice 的字体选择器只认英文族名），再复制到「Office文档」读取自定义字体的目录。改完字体点一次重建索引，应用会调用「Office文档」自带命令并重启相关服务。支持 ttc / otc 集合字体自动拆分、中文与字重标记、字形预览；字体真源放在存储空间，系统盘与应用升级都不会把字体弄丢，「Office文档」升级后页面会提示重建索引。",
-      "changelog": "帮助说明新增「飞牛 App 里仍是旧字体」的处理办法：清除 App 缓存后重开，或改用手机浏览器登录 fnOS 打开文档；应用内用户可见文案统一称官方应用为「Office文档」。本版不涉及字体索引与投送逻辑，升级后无需重建索引。",
-      "download_url": "https://github.com/hapsunnie/fnfonts/releases/download/v0.2.11/fnfonts-0.2.11-all.fpk",
-      "sha256": "46019907740346d4c1c3e91e015acded73c2b32ebfd6ae3b25a30b60bee9237d",
+      "changelog": "字体预览跨后台刷新保持：展开后的预览不会被状态刷新收起，字形也保持所选字体，直到手动点「收起」；修改示例文字时，已展开的预览即时更新。同时声明最低系统版本，配合统一网关入口在受支持的系统上直接打开应用。",
+      "download_url": "https://github.com/hapsunnie/fnfonts/releases/download/v0.2.13/fnfonts-0.2.13-all.fpk",
+      "sha256": "c70ee6c57e2c64ad261559317f16b894d195eb6967ebf81bff8dcaba2e7c877a",
       "size": 1.3,
-      "size_bytes": 1363550,
+      "size_bytes": 1364304,
       "icon_url": "fpk/fnfonts/ICON_256.PNG",
       "preview_urls": ["docs/screenshots/app-home.jpg", "docs/screenshots/app-fonts.jpg"],
       "readme_url": "README.md",
@@ -31,7 +31,7 @@
       "homepage": "https://github.com/hapsunnie/fnfonts",
       "bug_report_url": "https://github.com/hapsunnie/fnfonts/issues",
       "license": "MIT",
-      "updated_at": "2026-12-30T14:51:03+08:00"
+      "updated_at": "2026-12-31T13:10:18+08:00"
     }
   }
 }
